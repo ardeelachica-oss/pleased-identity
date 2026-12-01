@@ -1,0 +1,46 @@
+server:
+  port: ${IDENTITY_PORT:9000}
+
+spring:
+  datasource:
+    # Test values for the local container in docker-compose.yml.
+    url: ${IDENTITY_DB_URL:jdbc:mysql://localhost:33063/pleased_identity}
+    username: ${IDENTITY_DB_USER:identity}
+    password: ${IDENTITY_DB_PASSWORD:identity}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+identity:
+  # Shared secret the gateway authorizer (and PoC admins) send as X-Internal-Key. Test value only.
+  internal-key: ${IDENTITY_INTERNAL_KEY:poc-internal-key-change-me}
+  oauth:
+    # Fixed issuer so tokens look the same whether requested via the gateway or directly.
+    issuer: ${IDENTITY_OAUTH_ISSUER:http://pleased-identity}
+    audience: ${IDENTITY_OAUTH_AUDIENCE:pleased-public-api}
+    access-token-ttl: ${IDENTITY_ACCESS_TOKEN_TTL:PT5M}
+  demo:
+    workspace-id: ${IDENTITY_DEMO_WORKSPACE:pleased-tech-team}
+    client-application: ${IDENTITY_DEMO_APP:zapier}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

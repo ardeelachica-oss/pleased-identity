@@ -1,0 +1,23 @@
+# Local MySQL for the PoC Identity Service. Test credentials only.
+# Port 33063: 3306 is the pleased-core stack, 33062 the backoffice stack.
+name: pleased-identity
+
+services:
+  mysql:
+    image: mysql:8.4
+    ports:
+      - "127.0.0.1:${IDENTITY_DB_PORT:-33063}:3306"
+    environment:
+      MYSQL_DATABASE: pleased_identity
+      MYSQL_USER: identity
+      MYSQL_PASSWORD: identity
+      MYSQL_ROOT_PASSWORD: root
+    volumes:
+      - identity-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uidentity", "-pidentity"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  identity-mysql:
