@@ -1,0 +1,17 @@
+@startuml F1-identity-unreachable
+!include _participants.iuml
+title F1. pleased-identity unreachable during an API-key call (fail closed)
+
+client -> gw : GET /poc/v1/tickets\nAuthorization: Bearer plsk_... (valid key)
+gw -> gw : match route /v1/{proxy+} (method ANY)\nauthorizationType CUSTOM -> identity-authorizer
+gw -> gw : identity source present (Authorization header)\nresult TTL 0: no cached policy
+gw -> lambda : invoke REQUEST event\n{headers, methodArn, requestContext}
+lambda -> lambda : bearerFrom(headers): scheme 'Bearer' + credential
+lambda -> lambda : isJwt? no -> validateApiKey()
+lambda ->x id : POST /api/v1/i/credentials/validate\n(connection refused / DNS failure)
+lambda -> lambda : fetch rejects: TypeError "fetch failed"\n(Lambda log: Invoke Error)
+lambda --> gw : any other error (not "Unauthorized")
+gw -> gw : Gateway Response AUTHORIZER_FAILURE\n(x-amzn-ErrorType: AuthorizerConfigurationException)
+gw --> client : 500 {"message": null}
+note over id, be : The backend is never called. 500 tells the client to retry later;\nthe key is still valid (F-check: same key works once Identity is back).
+@enduml

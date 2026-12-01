@@ -1,0 +1,35 @@
+@startuml E-revoked-api-key
+!include _participants.iuml
+title E. API key revoked by an admin
+
+admin -> id : DELETE /api/v1/i/credentials/{credentialId}\nX-Internal-Key
+id -> id : RequestLoggingFilter: start timer
+id -> id : SecurityFilterChain internalApi\nInternalKeyFilter: X-Internal-Key vs identity.internal-key\n(MessageDigest.isEqual, constant time)
+id -> id : IdentityController.revoke() -> CredentialService.revoke()
+id -> db : SELECT * FROM credential WHERE id = :credentialId
+db --> id : row
+id -> id : credential.revoke(): revokedAt = now
+id -> db : UPDATE credential SET revoked_at = now WHERE id = :credentialId
+id -> id : log: revoke: credentialId=... found=true
+id --> admin : 204
+client -> gw : GET /poc/v1/tickets\nAuthorization: Bearer plsk_... (the same key)
+gw -> gw : match route /v1/{proxy+} (method ANY)\nauthorizationType CUSTOM -> identity-authorizer
+gw -> gw : identity source present (Authorization header)\nresult TTL 0: no cached policy
+gw -> lambda : invoke REQUEST event\n{headers, methodArn, requestContext}
+lambda -> lambda : bearerFrom(headers): scheme 'Bearer' + credential
+lambda -> lambda : isJwt? no (not 3 dot-separated parts)\n-> validateApiKey()
+lambda -> id : POST /api/v1/i/credentials/validate\nX-Internal-Key: <shared secret>\n{"credential": "plsk_..."}  (timeout 2 s)
+id -> id : RequestLoggingFilter: start timer
+id -> id : SecurityFilterChain internalApi\nInternalKeyFilter: X-Internal-Key vs identity.internal-key\n(MessageDigest.isEqual, constant time)
+id -> id : IdentityController.validate()\n-> CredentialService.validate(): first handler that recognizes()\n-> ApiKeyCredentialHandler (prefix plsk_)
+id -> id : resolve(): split plsk_<credentialId>_<secret>
+id -> db : SELECT * FROM credential WHERE id = :credentialId
+db --> id : row with revoked_at set
+id -> id : secret matches, but isActive() is false -> INACTIVE
+id --> lambda : 200 {"active": false}
+lambda -> lambda : result.active is false
+lambda --> gw : throw Error("Unauthorized")
+gw -> gw : Gateway Response UNAUTHORIZED
+gw --> client : 401 {"message": "Unauthorized"}
+note over gw, lambda : Refused on the very next call: LocalStack never caches authorizer results.\nReal AWS may reuse a cached Allow until the authorizer TTL expires.
+@enduml

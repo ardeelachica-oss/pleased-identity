@@ -1,0 +1,18 @@
+@startuml M2-identity-down-api-key
+!include _participants.iuml
+title M2. pleased-identity is down: an API key fails closed
+
+id -> id : stopped
+client -> gw : GET /poc/v1/tickets\nAuthorization: Bearer plsk_... (valid key)
+gw -> gw : match route /v1/{proxy+} (method ANY)\nauthorizationType CUSTOM -> identity-authorizer
+gw -> gw : identity source present (Authorization header)\nresult TTL 0: no cached policy
+gw -> lambda : invoke REQUEST event\n{headers, methodArn, requestContext}
+lambda -> lambda : bearerFrom(headers): scheme 'Bearer' + credential
+lambda -> lambda : isJwt? no -> validateApiKey()
+lambda ->x id : POST /api/v1/i/credentials/validate (connection refused)
+lambda -> lambda : TypeError "fetch failed"
+lambda --> gw : any other error (not "Unauthorized")
+gw -> gw : Gateway Response AUTHORIZER_FAILURE\n(x-amzn-ErrorType: AuthorizerConfigurationException)
+gw --> client : 500 {"message": null}
+note over be : Backend never called. The API-key path needs Identity on every call (compare M1).
+@enduml

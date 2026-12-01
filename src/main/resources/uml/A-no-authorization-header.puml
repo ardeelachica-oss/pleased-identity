@@ -1,0 +1,10 @@
+@startuml A-no-authorization-header
+!include _participants.iuml
+title A. No Authorization header
+
+client -> gw : GET /poc/v1/tickets\n(no Authorization header)
+gw -> gw : match route /v1/{proxy+} (method ANY)\nauthorizationType CUSTOM -> identity-authorizer
+gw -> gw : identity source method.request.header.Authorization\nis missing -> reject without invoking the Lambda
+gw --> client : 401 {"message": "Unauthorized"}
+note over lambda, be : Not involved: no Lambda run, no Identity call, backend never called.
+@enduml

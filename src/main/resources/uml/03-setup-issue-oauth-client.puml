@@ -1,0 +1,18 @@
+@startuml 03-setup-issue-oauth-client
+!include _participants.iuml
+title Setup: issue an OAuth client (client_id + client_secret)
+
+admin -> id : POST /api/v1/i/client-applications/{appId}/credentials\nX-Internal-Key\n{"type":"OAUTH_CLIENT_SECRET","scopes":["ticket.read","ticket.create"]}
+id -> id : RequestLoggingFilter: start timer
+id -> id : SecurityFilterChain internalApi\nInternalKeyFilter: X-Internal-Key vs identity.internal-key\n(MessageDigest.isEqual, constant time)
+id -> id : IdentityController.issueCredential()
+id -> db : SELECT * FROM client_application WHERE id = :appId
+db --> id : row
+id -> id : CredentialService.issue(OAUTH_CLIENT_SECRET)\n-> OAuthClientSecretHandler.issue()\nclient_id = Secrets.newId(), secret = Secrets.newSecret()\nsecret_hash = SHA-256(secret)
+id -> db : INSERT INTO credential (type 'OAUTH_CLIENT_SECRET', ...)
+db --> id : 1 row
+id -> id : log: issued: credentialId=... type=OAUTH_CLIENT_SECRET
+id --> admin : 201 {"credentialId":"<client_id>","type":"OAUTH_CLIENT_SECRET",...,\n"credential":"<client_secret>"}
+note right of admin : The secret is shown once.\nIt is never accepted as an API key:\nOAuthClientSecretHandler.recognizes() is false and\nApiKeyCredentialHandler only resolves API_KEY rows.
+admin -> client : configure client_id + client_secret in Zapier (OAuth2 client credentials)
+@enduml

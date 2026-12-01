@@ -1,0 +1,18 @@
+@startuml 02-setup-issue-api-key
+!include _participants.iuml
+title Setup: issue an API key
+
+admin -> id : POST /api/v1/i/client-applications/{appId}/credentials\nX-Internal-Key\n{"scopes":["ticket.read","ticket.create"]}  (type defaults to API_KEY)
+id -> id : RequestLoggingFilter: start timer
+id -> id : SecurityFilterChain internalApi\nInternalKeyFilter: X-Internal-Key vs identity.internal-key\n(MessageDigest.isEqual, constant time)
+id -> id : IdentityController.issueCredential()
+id -> db : SELECT * FROM client_application WHERE id = :appId
+db --> id : row (else 404 "Unknown client application")
+id -> id : CredentialService.issue(API_KEY) -> ApiKeyCredentialHandler.issue()\nid = Secrets.newId() (32 hex)\nsecret = Secrets.newSecret() (32 random bytes, base64url)\nsecret_hash = SHA-256(secret)
+id -> db : INSERT INTO credential (id, type 'API_KEY', client_application_id,\nworkspace_id, scopes 'ticket.read ticket.create', secret_hash, created_at)
+db --> id : 1 row
+id -> id : log: issued: credentialId=... type=API_KEY ... (no secret)
+id --> admin : 201 {"credentialId":"...","type":"API_KEY",...,\n"credential":"plsk_<credentialId>_<secret>"}
+note right of admin : The full key is shown once.\nOnly its hash is stored.
+admin -> client : paste the API key into the Zapier connection
+@enduml

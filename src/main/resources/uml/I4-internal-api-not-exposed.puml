@@ -1,0 +1,9 @@
+@startuml I4-internal-api-not-exposed
+!include _participants.iuml
+title I4. Internal Identity API is not reachable through the gateway
+
+client -> gw : POST /poc/api/v1/i/credentials/validate
+gw -> gw : match route: no /api resource exists\n(only /v1/{proxy+} and /oauth2/token)
+gw --> client : 403 / 404 (no route)
+note over id : /api/v1/i/* is only reachable inside the private network\n(here: the host), and still requires X-Internal-Key.
+@enduml

@@ -1,0 +1,27 @@
+@startuml C-unknown-or-tampered-api-key
+!include _participants.iuml
+title C. Unknown or tampered API key
+
+client -> gw : GET /poc/v1/tickets\nAuthorization: Bearer plsk_<credentialId>_<wrong secret>
+gw -> gw : match route /v1/{proxy+} (method ANY)\nauthorizationType CUSTOM -> identity-authorizer
+gw -> gw : identity source present (Authorization header)\nresult TTL 0: no cached policy
+gw -> lambda : invoke REQUEST event\n{headers, methodArn, requestContext}
+lambda -> lambda : bearerFrom(headers): scheme 'Bearer' + credential
+lambda -> lambda : isJwt? no (not 3 dot-separated parts)\n-> validateApiKey()
+lambda -> id : POST /api/v1/i/credentials/validate\nX-Internal-Key: <shared secret>\n{"credential": "plsk_..."}  (timeout 2 s)
+id -> id : RequestLoggingFilter: start timer
+id -> id : SecurityFilterChain internalApi\nInternalKeyFilter: X-Internal-Key vs identity.internal-key\n(MessageDigest.isEqual, constant time)
+id -> id : IdentityController.validate()\n-> CredentialService.validate(): first handler that recognizes()\n-> ApiKeyCredentialHandler (prefix plsk_)
+id -> id : resolve(): split plsk_<credentialId>_<secret>
+id -> db : SELECT * FROM credential WHERE id = :credentialId
+db --> id : no row (unknown id) / row (known id)
+id -> id : known id: type API_KEY? yes\nSecrets.matches(wrong secret, secret_hash): SHA-256 differs -> no match
+id -> id : Optional.empty() -> ValidationResponse.INACTIVE
+id -> id : log: validate: active=false credentialId=null ...
+id --> lambda : 200 {"active": false, ... null}
+id -> id : log: POST /api/v1/i/credentials/validate -> 200 in N ms
+lambda -> lambda : result.active is false
+lambda --> gw : throw Error("Unauthorized")
+gw -> gw : Gateway Response UNAUTHORIZED
+gw --> client : 401 {"message": "Unauthorized"}
+@enduml

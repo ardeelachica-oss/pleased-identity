@@ -1,0 +1,21 @@
+@startuml K-expired-jwt
+!include _participants.iuml
+title K. Expired JWT
+
+client -> gw : GET /poc/v1/tickets\nAuthorization: Bearer <JWT, exp in the past>
+gw -> gw : match route /v1/{proxy+} (method ANY)\nauthorizationType CUSTOM -> identity-authorizer
+gw -> gw : identity source present (Authorization header)\nresult TTL 0: no cached policy
+gw -> lambda : invoke REQUEST event\n{headers, methodArn, requestContext}
+lambda -> lambda : bearerFrom(headers): scheme 'Bearer' + credential
+lambda -> lambda : isJwt? yes (3 dot-separated parts)\n-> validateAccessToken()
+lambda -> lambda : decode header + claims (base64url JSON)
+lambda -> lambda : header.alg == RS256 ? yes
+lambda -> lambda : signingKeyFor(kid): kid found in cache\n(cache younger than 5 min, no refetch)
+lambda -> lambda : crypto.verify: signature valid
+lambda -> lambda : exp + 60 s (clock skew) <= now -> claims invalid
+lambda -> lambda : log {"decision":"deny","reason":"claims"}
+lambda --> gw : throw Error("Unauthorized")
+gw -> gw : Gateway Response UNAUTHORIZED
+gw --> client : 401 {"message": "Unauthorized"}
+note right of client : The client gets a new token from /oauth2/token (scenario G).
+@enduml

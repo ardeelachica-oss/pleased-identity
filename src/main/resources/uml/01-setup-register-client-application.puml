@@ -1,0 +1,13 @@
+@startuml 01-setup-register-client-application
+!include _participants.iuml
+title Setup: register a client application under a tenant
+
+admin -> id : POST /api/v1/i/client-applications\nX-Internal-Key: <shared secret>\n{"workspaceId":"pleased-tech-team","name":"zapier"}
+id -> id : RequestLoggingFilter: start timer
+id -> id : SecurityFilterChain internalApi\nInternalKeyFilter: X-Internal-Key vs identity.internal-key\n(MessageDigest.isEqual, constant time)
+id -> id : IdentityController.registerApplication()\n-> ClientApplicationStore.register(): id = random UUID
+id -> db : INSERT INTO client_application\n(id, workspace_id, name, created_at)
+db --> id : 1 row
+id --> admin : 201 {"id":"<uuid>","workspaceId":"pleased-tech-team","name":"zapier"}
+id -> id : log: POST /api/v1/i/client-applications -> 201
+@enduml

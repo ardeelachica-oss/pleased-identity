@@ -1,0 +1,15 @@
+@startuml B-wrong-scheme
+!include _participants.iuml
+title B. Authorization header with the wrong scheme (Basic)
+
+client -> gw : GET /poc/v1/tickets\nAuthorization: Basic abc
+gw -> gw : match route /v1/{proxy+} (method ANY)\nauthorizationType CUSTOM -> identity-authorizer
+gw -> gw : identity source present (Authorization header)\nresult TTL 0: no cached policy
+gw -> lambda : invoke REQUEST event\n{headers, methodArn, requestContext}
+lambda -> lambda : bearerFrom(headers): scheme 'Bearer' + credential
+lambda -> lambda : scheme is 'Basic', not 'Bearer' -> no credential
+lambda --> gw : throw Error("Unauthorized")
+gw -> gw : Gateway Response UNAUTHORIZED
+gw --> client : 401 {"message": "Unauthorized"}
+note over id, be : Not involved: pleased-identity is not called, backend never called.
+@enduml

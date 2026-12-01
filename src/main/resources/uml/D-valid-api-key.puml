@@ -1,0 +1,31 @@
+@startuml D-valid-api-key
+!include _participants.iuml
+title D. Valid API key: request reaches the backend
+
+client -> gw : GET /poc/v1/tickets\nAuthorization: Bearer plsk_<credentialId>_<secret>
+gw -> gw : match route /v1/{proxy+} (method ANY)\nauthorizationType CUSTOM -> identity-authorizer
+gw -> gw : identity source present (Authorization header)\nresult TTL 0: no cached policy
+gw -> lambda : invoke REQUEST event\n{headers, methodArn, requestContext}
+lambda -> lambda : bearerFrom(headers): scheme 'Bearer' + credential
+lambda -> lambda : isJwt? no (not 3 dot-separated parts)\n-> validateApiKey()
+lambda -> id : POST /api/v1/i/credentials/validate\nX-Internal-Key: <shared secret>\n{"credential": "plsk_..."}  (timeout 2 s)
+id -> id : RequestLoggingFilter: start timer
+id -> id : SecurityFilterChain internalApi\nInternalKeyFilter: X-Internal-Key vs identity.internal-key\n(MessageDigest.isEqual, constant time)
+id -> id : IdentityController.validate()\n-> CredentialService.validate(): first handler that recognizes()\n-> ApiKeyCredentialHandler (prefix plsk_)
+id -> id : resolve(): split plsk_<credentialId>_<secret>
+id -> db : SELECT * FROM credential WHERE id = :credentialId
+db --> id : row (type API_KEY, secret_hash, scopes, workspace_id, revoked_at NULL)
+id -> id : type == API_KEY; Secrets.matches: SHA-256 equal (constant time)\nisActive(): revoked_at IS NULL
+id -> id : log: validate: active=true credentialId=... workspaceId=pleased-tech-team type=API_KEY
+id --> lambda : 200 {"active":true,"workspaceId":"pleased-tech-team",\n"clientApplicationId":"...","credentialId":"...",\n"type":"API_KEY","scopes":["ticket.read","ticket.create"]}
+id -> id : log: POST /api/v1/i/credentials/validate -> 200 in N ms
+lambda -> lambda : allow(): principalId = clientApplicationId\npolicy Allow execute-api:Invoke on stage/*\ncontext {workspace_id, client_application_id,\ncredential_id, credential_type, scopes}
+lambda -> lambda : log {"decision":"allow","credential_type":"API_KEY",...}
+lambda --> gw : policy + context
+gw -> gw : evaluate policy: Allow for this method ARN
+gw -> gw : integration request (HTTP_PROXY)\nmap headers from context.authorizer.*\nX-Request-Id <- context.requestId
+gw -> be : GET {ORCHESTRATOR_URL}/v1/tickets\nX-Workspace-Id: pleased-tech-team\nX-Client-Application-Id: <app id>\nX-Credential-Type: API_KEY\nX-Scopes: ticket.read ticket.create\nX-Request-Id: <gateway request id>\n(+ client headers, incl. Authorization)
+be -> be : trust X-* headers (no re-check of the credential)
+be --> gw : 200 {...}
+gw --> client : 200 (proxied response)
+@enduml

@@ -1,0 +1,20 @@
+@startuml J-tampered-jwt
+!include _participants.iuml
+title J. Tampered JWT (claims changed after signing)
+
+client -> gw : GET /poc/v1/tickets\nAuthorization: Bearer <JWT with workspace_id changed to another-tenant,\nor exp extended, or signature truncated>
+gw -> gw : match route /v1/{proxy+} (method ANY)\nauthorizationType CUSTOM -> identity-authorizer
+gw -> gw : identity source present (Authorization header)\nresult TTL 0: no cached policy
+gw -> lambda : invoke REQUEST event\n{headers, methodArn, requestContext}
+lambda -> lambda : bearerFrom(headers): scheme 'Bearer' + credential
+lambda -> lambda : isJwt? yes (3 dot-separated parts)\n-> validateAccessToken()
+lambda -> lambda : decode header + claims (base64url JSON)
+lambda -> lambda : header.alg == RS256 ? yes
+lambda -> lambda : signingKeyFor(kid): kid found in cache\n(cache younger than 5 min, no refetch)
+lambda -> lambda : crypto.verify RSA-SHA256(header.payload, signature):\nINVALID (payload no longer matches the signature)
+lambda -> lambda : log {"decision":"deny","reason":"signature"}
+lambda --> gw : throw Error("Unauthorized")
+gw -> gw : Gateway Response UNAUTHORIZED
+gw --> client : 401 {"message": "Unauthorized"}
+note over id, be : pleased-identity is not called; the backend is never called.\nA client cannot switch tenant or extend its token.
+@enduml

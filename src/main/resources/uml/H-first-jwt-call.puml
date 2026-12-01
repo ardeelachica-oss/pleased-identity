@@ -1,0 +1,32 @@
+@startuml H-first-jwt-call
+!include _participants.iuml
+title H. First API call with a JWT: the Lambda fetches the signing keys
+
+client -> gw : GET /poc/v1/tickets\nAuthorization: Bearer <JWT>
+gw -> gw : match route /v1/{proxy+} (method ANY)\nauthorizationType CUSTOM -> identity-authorizer
+gw -> gw : identity source present (Authorization header)\nresult TTL 0: no cached policy
+gw -> lambda : invoke REQUEST event\n{headers, methodArn, requestContext}
+lambda -> lambda : bearerFrom(headers): scheme 'Bearer' + credential
+lambda -> lambda : isJwt? yes (3 dot-separated parts)\n-> validateAccessToken()
+lambda -> lambda : decode header + claims (base64url JSON)
+lambda -> lambda : header.alg == RS256 ? yes
+lambda -> lambda : signingKeyFor(kid): cache empty
+lambda -> id : GET /oauth2/jwks  (private, timeout 2 s)
+id -> id : RequestLoggingFilter; SAS filter chain\nNimbusJwkSetEndpointFilter (no authentication)
+id -> id : JWKSource: RSA public key generated at startup (kid)
+id --> lambda : 200 {"keys": [{"kty":"RSA","kid":"...","n":"...","e":"AQAB"}]}
+id -> id : log: GET /oauth2/jwks -> 200
+lambda -> lambda : createPublicKey(jwk) per key; cache Map<kid, key>\nlog {"jwks":"fetched","kids":[...]}
+lambda -> lambda : crypto.verify RSA-SHA256(header.payload, signature): valid
+lambda -> lambda : claims: iss == http://pleased-identity\naud contains pleased-public-api\nexp + 60 s > now, nbf - 60 s <= now\nworkspace_id present
+lambda -> lambda : result: active, type OAUTH_ACCESS_TOKEN,\nscopes from claim 'scope'
+lambda -> lambda : allow(): principalId = clientApplicationId\npolicy Allow execute-api:Invoke on stage/*\ncontext {workspace_id, client_application_id,\ncredential_id, credential_type, scopes}
+lambda -> lambda : log {"decision":"allow","credential_type":"OAUTH_ACCESS_TOKEN",...}
+lambda --> gw : policy + context
+gw -> gw : evaluate policy: Allow for this method ARN
+gw -> gw : integration request (HTTP_PROXY)\nmap headers from context.authorizer.*\nX-Request-Id <- context.requestId
+gw -> be : GET {ORCHESTRATOR_URL}/v1/tickets\nX-Workspace-Id: pleased-tech-team\nX-Client-Application-Id: <app id>\nX-Credential-Type: OAUTH_ACCESS_TOKEN\nX-Scopes: ticket.read ticket.create\nX-Request-Id: <gateway request id>\n(+ client headers, incl. Authorization)
+be -> be : trust X-* headers (no re-check of the credential)
+be --> gw : 200 {...}
+gw --> client : 200 (proxied response)
+@enduml

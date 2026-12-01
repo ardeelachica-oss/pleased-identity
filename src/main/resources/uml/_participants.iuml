@@ -1,0 +1,15 @@
+' Shared by every scenario diagram: same actors, same order, same look.
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 320
+skinparam noteBackgroundColor #FFFDE7
+autonumber "<b>0."
+
+actor "Admin" as admin
+actor "Client\n(Zapier)" as client
+participant "API Gateway\n(LocalStack, REST v1)" as gw
+participant "Lambda authorizer\n(index.mjs)" as lambda
+participant "pleased-identity\n(Spring Boot)" as id
+database "MySQL\npleased_identity" as db
+participant "Backend\n(Orchestrator / echo-stub)" as be

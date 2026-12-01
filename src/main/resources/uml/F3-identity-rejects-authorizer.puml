@@ -1,0 +1,22 @@
+@startuml F3-identity-rejects-authorizer
+!include _participants.iuml
+title F3. pleased-identity rejects the authorizer (wrong X-Internal-Key)
+
+client -> gw : GET /poc/v1/tickets\nAuthorization: Bearer plsk_... (valid key)
+gw -> gw : match route /v1/{proxy+} (method ANY)\nauthorizationType CUSTOM -> identity-authorizer
+gw -> gw : identity source present (Authorization header)\nresult TTL 0: no cached policy
+gw -> lambda : invoke REQUEST event\n{headers, methodArn, requestContext}
+lambda -> lambda : bearerFrom(headers): scheme 'Bearer' + credential
+lambda -> lambda : isJwt? no -> validateApiKey()
+lambda -> id : POST /api/v1/i/credentials/validate\nX-Internal-Key: <wrong value> (misconfiguration)
+id -> id : RequestLoggingFilter: start timer
+id -> id : InternalKeyFilter: constant-time compare fails\n-> no authentication set
+id -> id : authorizeHttpRequests: anyRequest().authenticated()\n-> HttpStatusEntryPoint(401)
+id --> lambda : 401 (empty body)
+id -> id : log: POST /api/v1/i/credentials/validate -> 401
+lambda -> lambda : !response.ok -> throw Error("identity validate returned 401")
+lambda --> gw : any other error (not "Unauthorized")
+gw -> gw : Gateway Response AUTHORIZER_FAILURE\n(x-amzn-ErrorType: AuthorizerConfigurationException)
+gw --> client : 500 {"message": null}
+note over be : Backend never called. Same 500 for an Identity 5xx or a timeout\nlonger than IDENTITY_TIMEOUT_MS (2 s, scenario F2, not run).
+@enduml

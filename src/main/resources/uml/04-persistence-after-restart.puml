@@ -1,0 +1,20 @@
+@startuml 04-persistence-after-restart
+!include _participants.iuml
+title Persistence: credentials survive a pleased-identity restart (restart-check.sh)
+
+admin -> id : restart-check.sh issue: register app + issue API key
+id -> db : INSERT client_application, INSERT credential
+admin -> id : stop
+admin -> id : start
+id -> db : Flyway: read flyway_schema_history
+db --> id : at version 1 -> "Schema is up to date"
+id -> db : Hibernate ddl-auto=validate: compare entities with tables
+id -> id : JWKSource: generate new RSA signing key (new kid)
+id -> db : DemoSeed: SELECT client_application\nWHERE workspace_id = 'pleased-tech-team' AND name = 'zapier'
+db --> id : row exists -> no new seed (same id as before)
+admin -> id : restart-check.sh verify: POST /api/v1/i/credentials/validate {key}
+id -> db : SELECT * FROM credential WHERE id = :credentialId
+db --> id : row (issued before the restart)
+id -> id : SHA-256 match, revoked_at IS NULL
+id --> admin : 200 {"active": true, ...}  -> PASS
+@enduml

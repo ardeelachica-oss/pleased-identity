@@ -1,7 +1,7 @@
 # pleased-identity (PoC)
 
 Identity Service for the Integration Service proof of concept ([I1-54](https://pleased.atlassian.net/browse/I1-54)).
-Issues and validates **client-application credentials**: API keys first, other credential types later.
+Issues and validates **client-application credentials**: API keys, and OAuth client credentials that get JWT access tokens.
 Throwaway PoC code. Data lives in a local MySQL 8 (`docker-compose.yml`, port 33063) with Flyway migrations.
 
 ```mermaid
@@ -51,11 +51,32 @@ All under `/api/v1/i`, all require header `X-Internal-Key` (test value in `appli
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | POST | `/client-applications` | `{workspaceId, name}` | the application with its `id` |
-| POST | `/client-applications/{id}/credentials` | `{type?, scopes}` (type defaults to `API_KEY`) | `credential` (shown **once**), `credentialId`, scopes |
+| POST | `/client-applications/{id}/credentials` | `{type?, scopes}` (`API_KEY` default, or `OAUTH_CLIENT_SECRET`) | `credential` (shown **once**), `credentialId`, scopes |
 | POST | `/credentials/validate` | `{credential}` | `{active, workspaceId, clientApplicationId, credentialId, type, scopes}`; `active:false` for unknown, tampered or revoked |
 | DELETE | `/credentials/{credentialId}` | — | 204, or 404 |
 
 API key format: `plsk_<credentialId>_<secret>`. Only a SHA-256 hash of the secret is stored; comparison is constant time.
+
+## OAuth client credentials (JWT access tokens)
+
+Spring Authorization Server, client-credentials grant only. An OAuth client is a credential of type
+`OAUTH_CLIENT_SECRET` on a client application (`client_id` = `credentialId`, secret shown once, SHA-256 hash stored).
+
+```bash
+# issue (admin, internal):  POST /api/v1/i/client-applications/{id}/credentials {"type":"OAUTH_CLIENT_SECRET","scopes":[...]}
+curl -u "$CLIENT_ID:$CLIENT_SECRET" -d grant_type=client_credentials -d 'scope=ticket.read' \
+  http://localhost:9000/oauth2/token
+```
+
+| Path | Who calls it | Notes |
+|---|---|---|
+| `POST /oauth2/token` | Clients, **only through the gateway** | Request the scopes you need; unknown scope → `invalid_scope`, bad secret → 401 `invalid_client` |
+| `GET /oauth2/jwks` | The gateway authorizer (private) | Public keys to verify tokens |
+
+Access token: JWT, RS256, `iss` = `identity.oauth.issuer`, `aud` = `identity.oauth.audience`, claims `workspace_id`,
+`client_application_id`, `scope`, lifetime `IDENTITY_ACCESS_TOKEN_TTL` (default `PT5M`). Revoking the client
+(`DELETE /credentials/{id}`) stops new tokens; issued tokens live until `exp`. The signing key is generated at startup,
+so a restart rotates it. A client secret is never accepted as an API key or by `/credentials/validate`.
 
 ## Adding a credential type
 
@@ -64,5 +85,6 @@ Add a value to `CredentialType` and a `CredentialHandler` implementation (`recog
 
 ## Not in this PoC
 
-OAuth "Connect with Pleased" (RFC: Identity & Access phase 1), tenant registry, key expiry, rate
+OAuth "Connect with Pleased" (authorization code + PKCE, RFC: Identity & Access phase 1), refresh tokens,
+persisted signing keys, tenant registry, key expiry, rate
 limiting on validate, credential check against pleased-core users.

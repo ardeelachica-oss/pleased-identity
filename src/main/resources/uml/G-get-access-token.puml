@@ -1,0 +1,24 @@
+@startuml G-get-access-token
+!include _participants.iuml
+title G. Get an OAuth access token (client credentials grant)
+
+client -> gw : POST /poc/oauth2/token\nAuthorization: Basic base64(client_id:client_secret)\nContent-Type: application/x-www-form-urlencoded\ngrant_type=client_credentials&scope=ticket.read ticket.create
+gw -> gw : match route /oauth2/token (POST)\nauthorizationType NONE: no authorizer
+gw -> id : HTTP_PROXY POST {IDENTITY_URL}/oauth2/token\n(same headers and body)
+id -> id : RequestLoggingFilter: start timer
+id -> id : SecurityFilterChain authorizationServer (highest order,\nmatches /oauth2/* only)
+id -> id : OAuth2ClientAuthenticationFilter:\nClientSecretBasicAuthenticationConverter decodes Basic header
+id -> id : CredentialRegisteredClientRepository.findByClientId(client_id)\n-> CredentialStore.find()
+id -> db : SELECT * FROM credential WHERE id = :client_id
+db --> id : row (type OAUTH_CLIENT_SECRET, secret_hash, scopes,\nworkspace_id, client_application_id, revoked_at)
+id -> id : type == OAUTH_CLIENT_SECRET and revoked_at IS NULL\n-> RegisteredClient {grant client_credentials,\nauth basic/post, scopes, settings: workspace_id,\nclient_application_id, access token TTL 5 min}
+id -> id : PasswordEncoder.matches(secret, secret_hash)\n-> Secrets.matches: SHA-256 + MessageDigest.isEqual: OK
+id -> id : OAuth2TokenEndpointFilter -> OAuth2ClientCredentialsAuthenticationProvider\nrequested scopes [ticket.read ticket.create] subset of registered: yes
+id -> id : JwtGenerator + pleasedClaims customizer:\niss http://pleased-identity, sub client_id,\naud pleased-public-api, scope [ticket.read ticket.create],\nworkspace_id, client_application_id, iat/nbf, exp = now + 5 min
+id -> id : NimbusJwtEncoder: sign RS256 with startup RSA key (kid in header)
+id -> id : OAuth2AuthorizationService (in memory): save authorization
+id --> gw : 200 {"access_token":"<JWT>","token_type":"Bearer",\n"expires_in":299,"scope":"ticket.read ticket.create"}
+id -> id : log: POST /oauth2/token -> 200
+gw --> client : 200 (token response passed through)
+note over lambda, be : The Lambda authorizer and the backend are not involved.\nThe token is a signed JWT; the client stores it and refreshes it before exp.
+@enduml

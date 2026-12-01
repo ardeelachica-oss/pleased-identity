@@ -1,0 +1,17 @@
+@startuml J2-forged-algorithm
+!include _participants.iuml
+title J2. Forged JWT: alg=none, alg=HS256, or malformed
+
+client -> gw : GET /poc/v1/tickets\nAuthorization: Bearer <JWT with header alg=none / alg=HS256, or 'a.b.c'>
+gw -> gw : match route /v1/{proxy+} (method ANY)\nauthorizationType CUSTOM -> identity-authorizer
+gw -> gw : identity source present (Authorization header)\nresult TTL 0: no cached policy
+gw -> lambda : invoke REQUEST event\n{headers, methodArn, requestContext}
+lambda -> lambda : bearerFrom(headers): scheme 'Bearer' + credential
+lambda -> lambda : isJwt? yes (3 parts) -> validateAccessToken()
+lambda -> lambda : decode header + claims\n'a.b.c': not valid JSON -> reject "malformed"
+lambda -> lambda : header.alg != RS256 -> reject "algorithm"\n(blocks alg=none and the HS256 public-key-as-secret trick)
+lambda -> lambda : log {"decision":"deny","reason":"algorithm" | "malformed"}
+lambda --> gw : throw Error("Unauthorized")
+gw -> gw : Gateway Response UNAUTHORIZED
+gw --> client : 401 {"message": "Unauthorized"}
+@enduml

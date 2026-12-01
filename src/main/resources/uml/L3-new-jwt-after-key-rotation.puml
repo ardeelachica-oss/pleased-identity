@@ -1,0 +1,46 @@
+@startuml L3-new-jwt-after-key-rotation
+!include _participants.iuml
+title L3. New JWT after key rotation: the Lambda refetches the keys
+
+client -> gw : POST /poc/oauth2/token\nAuthorization: Basic base64(client_id:client_secret)\nContent-Type: application/x-www-form-urlencoded\ngrant_type=client_credentials&scope=ticket.read ticket.create
+gw -> gw : match route /oauth2/token (POST)\nauthorizationType NONE: no authorizer
+gw -> id : HTTP_PROXY POST {IDENTITY_URL}/oauth2/token\n(same headers and body)
+id -> id : RequestLoggingFilter: start timer
+id -> id : SecurityFilterChain authorizationServer (highest order,\nmatches /oauth2/* only)
+id -> id : OAuth2ClientAuthenticationFilter:\nClientSecretBasicAuthenticationConverter decodes Basic header
+id -> id : CredentialRegisteredClientRepository.findByClientId(client_id)\n-> CredentialStore.find()
+id -> db : SELECT * FROM credential WHERE id = :client_id
+db --> id : row (type OAUTH_CLIENT_SECRET, secret_hash, scopes,\nworkspace_id, client_application_id, revoked_at)
+id -> id : type == OAUTH_CLIENT_SECRET and revoked_at IS NULL\n-> RegisteredClient {grant client_credentials,\nauth basic/post, scopes, settings: workspace_id,\nclient_application_id, access token TTL 5 min}
+id -> id : PasswordEncoder.matches(secret, secret_hash)\n-> Secrets.matches: SHA-256 + MessageDigest.isEqual: OK
+id -> id : OAuth2TokenEndpointFilter -> OAuth2ClientCredentialsAuthenticationProvider\nrequested scopes [ticket.read ticket.create] subset of registered: yes
+id -> id : JwtGenerator + pleasedClaims customizer:\niss http://pleased-identity, sub client_id,\naud pleased-public-api, scope [ticket.read ticket.create],\nworkspace_id, client_application_id, iat/nbf, exp = now + 5 min
+id -> id : NimbusJwtEncoder: sign RS256 with startup RSA key (kid in header)
+id -> id : OAuth2AuthorizationService (in memory): save authorization
+id --> gw : 200 {"access_token":"<JWT>","token_type":"Bearer",\n"expires_in":299,"scope":"ticket.read ticket.create"}
+id -> id : log: POST /oauth2/token -> 200
+gw --> client : 200 (token response passed through)
+client -> gw : GET /poc/v1/tickets\nAuthorization: Bearer <JWT signed with the NEW kid>
+gw -> gw : match route /v1/{proxy+} (method ANY)\nauthorizationType CUSTOM -> identity-authorizer
+gw -> gw : identity source present (Authorization header)\nresult TTL 0: no cached policy
+gw -> lambda : invoke REQUEST event\n{headers, methodArn, requestContext}
+lambda -> lambda : bearerFrom(headers): scheme 'Bearer' + credential
+lambda -> lambda : isJwt? yes -> validateAccessToken(); alg RS256
+lambda -> lambda : signingKeyFor(new kid): not in cache,\nlast fetch more than 10 s ago -> refetch
+lambda -> id : GET /oauth2/jwks
+id --> lambda : 200 {"keys": [new key]}
+lambda -> lambda : replace cache; log {"jwks":"fetched","kids":["<new kid>"]}
+lambda -> lambda : crypto.verify RSA-SHA256(header.payload, signature): valid
+lambda -> lambda : claims: iss == http://pleased-identity\naud contains pleased-public-api\nexp + 60 s > now, nbf - 60 s <= now\nworkspace_id present
+lambda -> lambda : result: active, type OAUTH_ACCESS_TOKEN,\nscopes from claim 'scope'
+lambda -> lambda : allow(): principalId = clientApplicationId\npolicy Allow execute-api:Invoke on stage/*\ncontext {workspace_id, client_application_id,\ncredential_id, credential_type, scopes}
+lambda -> lambda : log {"decision":"allow","credential_type":"OAUTH_ACCESS_TOKEN",...}
+lambda --> gw : policy + context
+gw -> gw : evaluate policy: Allow for this method ARN
+gw -> gw : integration request (HTTP_PROXY)\nmap headers from context.authorizer.*\nX-Request-Id <- context.requestId
+gw -> be : GET {ORCHESTRATOR_URL}/v1/tickets\nX-Workspace-Id: pleased-tech-team\nX-Client-Application-Id: <app id>\nX-Credential-Type: OAUTH_ACCESS_TOKEN\nX-Scopes: ticket.read ticket.create\nX-Request-Id: <gateway request id>\n(+ client headers, incl. Authorization)
+be -> be : trust X-* headers (no re-check of the credential)
+be --> gw : 200 {...}
+gw --> client : 200 (proxied response)
+note over lambda : A forged token with random kids can trigger at most one refetch per 10 s.
+@enduml

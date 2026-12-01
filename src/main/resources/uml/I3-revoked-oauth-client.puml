@@ -1,0 +1,25 @@
+@startuml I3-revoked-oauth-client
+!include _participants.iuml
+title I3. OAuth client revoked: no new tokens
+
+admin -> id : DELETE /api/v1/i/credentials/{client_id}\nX-Internal-Key
+id -> id : RequestLoggingFilter: start timer
+id -> id : SecurityFilterChain internalApi\nInternalKeyFilter: X-Internal-Key vs identity.internal-key\n(MessageDigest.isEqual, constant time)
+id -> db : SELECT credential; UPDATE credential SET revoked_at = now
+id --> admin : 204
+client -> gw : POST /poc/oauth2/token\nAuthorization: Basic base64(client_id:client_secret)\nContent-Type: application/x-www-form-urlencoded\ngrant_type=client_credentials&scope=ticket.read ticket.create
+gw -> gw : match route /oauth2/token (POST)\nauthorizationType NONE: no authorizer
+gw -> id : HTTP_PROXY POST {IDENTITY_URL}/oauth2/token\n(same headers and body)
+id -> id : RequestLoggingFilter: start timer
+id -> id : SecurityFilterChain authorizationServer (highest order,\nmatches /oauth2/* only)
+id -> id : OAuth2ClientAuthenticationFilter:\nClientSecretBasicAuthenticationConverter decodes Basic header
+id -> id : CredentialRegisteredClientRepository.findByClientId(client_id)\n-> CredentialStore.find()
+id -> db : SELECT * FROM credential WHERE id = :client_id
+db --> id : row (type OAUTH_CLIENT_SECRET, secret_hash, scopes,\nworkspace_id, client_application_id, revoked_at)
+id -> id : filter isActive(): revoked_at is set -> null RegisteredClient
+id -> id : ClientSecretAuthenticationProvider throws\nOAuth2AuthenticationException(invalid_client)
+id --> gw : 401 {"error": "invalid_client"}
+id -> id : log: POST /oauth2/token -> 401
+gw --> client : 401 {"error": "invalid_client"} (passed through)
+note over lambda, be : Tokens issued before the revoke stay valid until exp (5 min):\nthe Lambda verifies JWTs locally and does not ask Identity.
+@enduml
