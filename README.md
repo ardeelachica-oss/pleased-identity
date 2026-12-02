@@ -17,6 +17,7 @@ docker compose up -d --wait                 # MySQL on 127.0.0.1:33063 (test cre
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)
 mvn spring-boot:run | tee target/identity.log
 ./scripts/smoke.sh                          # in another terminal
+./scripts/smoke-signin.sh                   # sign-in flow (authorization code + PKCE)
 ./scripts/restart-check.sh issue            # restart the service, then:
 ./scripts/restart-check.sh verify
 ```
@@ -78,6 +79,25 @@ Access token: JWT, RS256, `iss` = `identity.oauth.issuer`, `aud` = `identity.oau
 (`DELETE /credentials/{id}`) stops new tokens; issued tokens live until `exp`. The signing key is generated at startup,
 so a restart rotates it. A client secret is never accepted as an API key or by `/credentials/validate`.
 
+## Sign-in: "Connect with Pleased" (authorization code + PKCE)
+
+A partner app (Zapier; locally Postman) sends a workspace admin to sign in and approve; the app gets a JWT for the
+admin's workspace plus a rotating refresh token. Same JWT shape as above, so the gateway needs no change.
+
+| Piece | Where | Notes |
+|---|---|---|
+| Partner clients | `identity.partner.clients` in `application.yml` | `postman`: callback `https://oauth.pstmn.io/v1/callback`, PKCE required, consent required |
+| Users | `identity.demo.users` (stub) | `ADMIN` may approve, `AGENT` gets `access_denied`. Test password `identity.demo.user-password` / `IDENTITY_DEMO_USER_PASSWORD`. Login moves to pleased-core next |
+| Pages | `/login`, `/oauth2/authorize` (consent) on :9000 | Login: Pleased-styled Thymeleaf page (`templates/login.html`, assets from fe-pleased in `static/assets/`). Consent: Spring's default page. The browser talks to Identity directly |
+| Codes, tokens, consents | MySQL (`V2__oauth2_authorization.sql`) | Refresh tokens survive a restart; `IDENTITY_REFRESH_TOKEN_TTL` (default `P30D`), rotated on each use |
+
+Token claims for a signed-in admin: `sub` = user id (never the email), `workspace_id` = the admin's workspace,
+`client_application_id` = partner client id, `scope` = what was approved. Reusing a code revokes the tokens issued from it.
+
+```bash
+./scripts/smoke-signin.sh     # N1-N10: login, consent, PKCE, refresh rotation, agent denied, bad requests (23 checks)
+```
+
 ## Adding a credential type
 
 Add a value to `CredentialType` and a `CredentialHandler` implementation (`recognizes`, `issue`, `resolve`).
@@ -85,6 +105,6 @@ Add a value to `CredentialType` and a `CredentialHandler` implementation (`recog
 
 ## Not in this PoC
 
-OAuth "Connect with Pleased" (authorization code + PKCE, RFC: Identity & Access phase 1), refresh tokens,
+Login against pleased-core (password + OTP; users are stubs), connected-apps screen to revoke consent,
 persisted signing keys, tenant registry, key expiry, rate
 limiting on validate, credential check against pleased-core users.

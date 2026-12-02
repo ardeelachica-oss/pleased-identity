@@ -4,7 +4,8 @@ server:
 spring:
   datasource:
     # Test values for the local container in docker-compose.yml.
-    url: ${IDENTITY_DB_URL:jdbc:mysql://localhost:33063/pleased_identity}
+    # The time-zone flags keep the OAuth tables' timestamps (token expiry) in UTC, as Spring Authorization Server asks.
+    url: ${IDENTITY_DB_URL:jdbc:mysql://localhost:33063/pleased_identity?preserveInstants=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
     username: ${IDENTITY_DB_USER:identity}
     password: ${IDENTITY_DB_PASSWORD:identity}
   jpa:
@@ -24,9 +25,29 @@ identity:
     issuer: ${IDENTITY_OAUTH_ISSUER:http://pleased-identity}
     audience: ${IDENTITY_OAUTH_AUDIENCE:pleased-public-api}
     access-token-ttl: ${IDENTITY_ACCESS_TOKEN_TTL:PT5M}
+    # Refresh tokens rotate on every use (partner clients only).
+    refresh-token-ttl: ${IDENTITY_REFRESH_TOKEN_TTL:P30D}
   demo:
     workspace-id: ${IDENTITY_DEMO_WORKSPACE:pleased-tech-team}
     client-application: ${IDENTITY_DEMO_APP:zapier}
+    # Stand-in users for the sign-in flow until login is checked by pleased-core. Test values only.
+    user-password: ${IDENTITY_DEMO_USER_PASSWORD:poc-user-password-change-me}
+    users:
+      - id: usr-demo-admin
+        email: admin@pleased-tech-team.test
+        workspace-id: pleased-tech-team
+        role: ADMIN
+      - id: usr-demo-agent
+        email: agent@pleased-tech-team.test
+        workspace-id: pleased-tech-team
+        role: AGENT
+  partner:
+    # Apps that send a workspace admin to sign in (authorization code + PKCE). Test values only.
+    clients:
+      - client-id: postman
+        client-secret: ${IDENTITY_POSTMAN_CLIENT_SECRET:poc-postman-secret-change-me}
+        redirect-uris: https://oauth.pstmn.io/v1/callback
+        scopes: ticket.read, ticket.create, webhook.manage
 
 
 

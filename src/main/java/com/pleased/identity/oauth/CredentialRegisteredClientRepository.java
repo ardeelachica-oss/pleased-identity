@@ -20,10 +20,13 @@ public class CredentialRegisteredClientRepository implements RegisteredClientRep
     static final String CLIENT_APPLICATION_ID = "pleased.client_application_id";
 
     private final CredentialStore credentials;
+    private final PartnerClients partners;
     private final OAuthProperties properties;
 
-    public CredentialRegisteredClientRepository(CredentialStore credentials, OAuthProperties properties) {
+    public CredentialRegisteredClientRepository(CredentialStore credentials, PartnerClients partners,
+            OAuthProperties properties) {
         this.credentials = credentials;
+        this.partners = partners;
         this.properties = properties;
     }
 
@@ -39,6 +42,10 @@ public class CredentialRegisteredClientRepository implements RegisteredClientRep
 
     @Override
     public RegisteredClient findByClientId(String clientId) {
+        return partners.find(clientId).orElseGet(() -> findCredentialClient(clientId));
+    }
+
+    private RegisteredClient findCredentialClient(String clientId) {
         return credentials.find(clientId)
                 .filter(credential -> credential.type() == CredentialType.OAUTH_CLIENT_SECRET)
                 .filter(Credential::isActive)
