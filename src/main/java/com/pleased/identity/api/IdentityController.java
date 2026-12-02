@@ -29,6 +29,7 @@ import com.pleased.identity.credential.Credential;
 import com.pleased.identity.credential.CredentialService;
 import com.pleased.identity.credential.CredentialType;
 import com.pleased.identity.credential.IssuedCredential;
+import com.pleased.identity.credential.ScopeCatalogue;
 
 @RestController
 @RequestMapping("/api/v1/i")
@@ -81,6 +82,8 @@ public class IdentityController {
                     @ExampleObject(name = "OAuth client (client credentials)",
                             value = IdentityApiExamples.ISSUE_OAUTH_CLIENT_RESPONSE)
                 })),
+                @ApiResponse(responseCode = "400", description = "A scope is not in the catalogue "
+                        + "(ticket.read, ticket.create, webhook.manage)", content = @Content),
                 @ApiResponse(responseCode = "401", description = "X-Internal-Key missing or wrong (empty body)",
                         content = @Content),
                 @ApiResponse(responseCode = "404", description = "Unknown client application", content = @Content(
@@ -93,6 +96,7 @@ public class IdentityController {
             @RequestBody IssueCredentialRequest request) {
         ClientApplication application = applications.find(applicationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown client application"));
+        validateScopes(request.scopes());
         IssuedCredential issued = credentials.issue(application, request.typeOrDefault(), request.scopes());
         log.info("issued: credentialId={} type={} clientApplicationId={} workspaceId={}", issued.credential().id(),
                 issued.credential().type(), application.id(), application.workspaceId());
@@ -144,6 +148,14 @@ public class IdentityController {
                 : ResponseEntity.notFound().build();
     }
 
+    private static void validateScopes(Set<String> scopes) {
+        Set<String> unsupported = ScopeCatalogue.unsupported(scopes);
+        if (!unsupported.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Unsupported scopes: " + String.join(" ", unsupported));
+        }
+    }
+
     public record RegisterApplicationRequest(
             @Schema(description = "Tenant the application acts for; ends up in every token and X-Workspace-Id",
                     example = IdentityApiExamples.WORKSPACE_ID, requiredMode = Schema.RequiredMode.REQUIRED)
@@ -156,8 +168,8 @@ public class IdentityController {
     public record IssueCredentialRequest(
             @Schema(description = "Credential type; API_KEY when omitted", example = "API_KEY")
             CredentialType type,
-            @Schema(description = "Scopes the credential may use. A credential with no scopes is refused at the "
-                    + "gateway (403)", example = "[\"ticket.read\", \"ticket.create\"]")
+            @Schema(description = "Scopes the credential may use, from ticket.read, ticket.create, webhook.manage. "
+                    + "A credential with no scopes is refused at the gateway (403)", example = "[\"ticket.read\", \"ticket.create\"]")
             Set<String> scopes) {
         CredentialType typeOrDefault() {
             return type == null ? CredentialType.API_KEY : type;
