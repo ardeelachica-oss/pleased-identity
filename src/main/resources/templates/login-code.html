@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Enter your code · Pleased</title>
+    <link rel="icon" type="image/svg+xml" th:href="@{/assets/pleased-logo-dots.svg}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
+    <link rel="stylesheet" th:href="@{/assets/sign-in.css}">
+</head>
+<body>
+<main class="page">
+    <div class="visual" aria-hidden="true">
+        <video muted autoplay loop playsinline>
+            <source th:src="@{/assets/login_animation.webm}" type="video/webm">
+            <source th:src="@{/assets/login_animation.mp4}" type="video/mp4">
+        </video>
+    </div>
+
+    <div class="form-wrapper">
+        <div class="logo" role="img" aria-label="pleased.com" th:utext="${logoSvg}"></div>
+
+        <div>
+            <h1>Check your email</h1>
+            <p class="subtitle">Enter the 6-digit code we sent to finish signing in</p>
+        </div>
+
+        <form action="code" method="post" novalidate>
+            <input type="hidden" th:name="${csrfParameter}" th:value="${csrfToken}">
+            <div class="alert" role="alert" th:if="${param.error}">Wrong or expired code.</div>
+
+            <div class="fields">
+                <div class="field">
+                    <input id="code" class="code" name="code" type="text" inputmode="numeric" pattern="\d{6}"
+                           maxlength="6" autocomplete="one-time-code" placeholder=" " required autofocus>
+                    <label for="code">Code</label>
+                </div>
+            </div>
+
+            <button type="submit">Continue</button>
+            <p class="links"><a th:href="@{/login}">Start again</a></p>
+        </form>
+    </div>
+</main>
+<img class="corner" th:src="@{/assets/background-logo.svg}" alt="" aria-hidden="true">
+</body>
+</html>

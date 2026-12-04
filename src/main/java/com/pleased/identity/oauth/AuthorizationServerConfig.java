@@ -22,7 +22,6 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
-import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationConsentService;
@@ -51,12 +50,11 @@ import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 
 import com.pleased.identity.credential.Secrets;
-import com.pleased.identity.user.StubUser;
-import com.pleased.identity.user.StubUserDirectory;
-import com.pleased.identity.user.StubUserProperties;
+import com.pleased.identity.user.PleasedCoreProperties;
+import com.pleased.identity.user.PleasedCoreSignIn;
 
 @Configuration
-@EnableConfigurationProperties({OAuthProperties.class, PartnerClientProperties.class, StubUserProperties.class})
+@EnableConfigurationProperties({OAuthProperties.class, PartnerClientProperties.class, PleasedCoreProperties.class})
 public class AuthorizationServerConfig {
 
     @Bean
@@ -116,7 +114,8 @@ public class AuthorizationServerConfig {
     }
 
     @Bean
-    OAuth2TokenCustomizer<JwtEncodingContext> pleasedClaims(OAuthProperties properties, StubUserDirectory users) {
+    OAuth2TokenCustomizer<JwtEncodingContext> pleasedClaims(OAuthProperties properties,
+            PleasedCoreProperties pleasedCore) {
         return context -> {
             if (!OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
                 return;
@@ -125,20 +124,18 @@ public class AuthorizationServerConfig {
             context.getClaims()
                     // The claims are stored in MySQL; Spring Security's Jackson allowlist rejects List.of(...)
                     .audience(new ArrayList<>(List.of(properties.audience())))
-                    .claim("workspace_id", workspaceOf(context, users))
+                    .claim("workspace_id", workspaceOf(context, pleasedCore))
                     .claim("client_application_id",
                             settings.getSetting(CredentialRegisteredClientRepository.CLIENT_APPLICATION_ID));
         };
     }
 
-    private static String workspaceOf(JwtEncodingContext context, StubUserDirectory users) {
+    private static String workspaceOf(JwtEncodingContext context, PleasedCoreProperties pleasedCore) {
         if (AuthorizationGrantType.CLIENT_CREDENTIALS.equals(context.getAuthorizationGrantType())) {
             return context.getRegisteredClient().getClientSettings()
                     .getSetting(CredentialRegisteredClientRepository.WORKSPACE_ID);
         }
-        return users.findById(context.getPrincipal().getName())
-                .map(StubUser::workspaceId)
-                .orElseThrow(() -> new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT));
+        return pleasedCore.workspaceId();
     }
 
     private static void allowOnlyAdminsToApprove(List<AuthenticationProvider> providers) {
@@ -167,7 +164,7 @@ public class AuthorizationServerConfig {
 
     private static boolean isAdmin(Authentication user) {
         return user.getAuthorities().stream()
-                .anyMatch(authority -> StubUserDirectory.ADMIN_AUTHORITY.equals(authority.getAuthority()));
+                .anyMatch(authority -> PleasedCoreSignIn.ADMIN_AUTHORITY.equals(authority.getAuthority()));
     }
 
     private static KeyPair newRsaKeyPair() {

@@ -10,6 +10,8 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 
+import jakarta.servlet.http.HttpSession;
+
 @Controller
 public class LoginPageController {
 
@@ -22,10 +24,22 @@ public class LoginPageController {
     // before the form is reached, and a token created that late can no longer be stored in the session.
     @GetMapping("/login")
     String login(Model model, CsrfToken csrfToken) {
+        return render("login", model, csrfToken);
+    }
+
+    @GetMapping(OneTimeCodeFilter.CODE_PAGE)
+    String oneTimeCode(Model model, CsrfToken csrfToken, HttpSession session) {
+        if (!OneTimeCodeFilter.isWaitingForCode(session)) {
+            return "redirect:/login";
+        }
+        return render("login-code", model, csrfToken);
+    }
+
+    private String render(String page, Model model, CsrfToken csrfToken) {
         model.addAttribute("logoSvg", logoSvg);
         model.addAttribute("csrfParameter", csrfToken.getParameterName());
         model.addAttribute("csrfToken", csrfToken.getToken());
-        return "login";
+        return page;
     }
 
     private static String readLogo() {

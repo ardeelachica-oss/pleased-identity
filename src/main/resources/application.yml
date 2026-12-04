@@ -24,23 +24,22 @@ identity:
     # Fixed issuer so tokens look the same whether requested via the gateway or directly.
     issuer: ${IDENTITY_OAUTH_ISSUER:http://pleased-identity}
     audience: ${IDENTITY_OAUTH_AUDIENCE:pleased-public-api}
-    access-token-ttl: ${IDENTITY_ACCESS_TOKEN_TTL:PT5M}
+    access-token-ttl: ${IDENTITY_ACCESS_TOKEN_TTL:PT1H}
+    # PT1H PT5M
     # Refresh tokens rotate on every use (partner clients only).
     refresh-token-ttl: ${IDENTITY_REFRESH_TOKEN_TTL:P30D}
   demo:
     workspace-id: ${IDENTITY_DEMO_WORKSPACE:pleased-tech-team}
     client-application: ${IDENTITY_DEMO_APP:zapier}
-    # Stand-in users for the sign-in flow until login is checked by pleased-core. Test values only.
-    user-password: ${IDENTITY_DEMO_USER_PASSWORD:poc-user-password-change-me}
-    users:
-      - id: usr-demo-admin
-        email: admin@pleased-tech-team.test
-        workspace-id: pleased-tech-team
-        role: ADMIN
-      - id: usr-demo-agent
-        email: agent@pleased-tech-team.test
-        workspace-id: pleased-tech-team
-        role: AGENT
+  pleased-core:
+    # Sign-in is checked by this pleased-core's login (a local one in the PoC: make dev-core-all in pleased-coordinator).
+    url: ${IDENTITY_PLEASED_CORE_URL:http://localhost:8080}
+    # An active t_pleased_brands.url of that instance; its privileges and logout calls require one.
+    brand-subdomain: ${IDENTITY_PLEASED_CORE_BRAND:default}
+    # pleased-core is deployed once per workspace, so everyone who signs in through it belongs to this workspace.
+    workspace-id: ${IDENTITY_PLEASED_CORE_WORKSPACE:pleased-tech-team}
+    connect-timeout: ${IDENTITY_PLEASED_CORE_CONNECT_TIMEOUT:PT2S}
+    read-timeout: ${IDENTITY_PLEASED_CORE_READ_TIMEOUT:PT5S}
   partner:
     # Apps that send a workspace admin to sign in (authorization code + PKCE). Test values only.
     clients:

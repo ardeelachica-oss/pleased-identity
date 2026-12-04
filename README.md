@@ -17,7 +17,7 @@ docker compose up -d --wait                 # MySQL on 127.0.0.1:33063 (test cre
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)
 mvn spring-boot:run | tee target/identity.log
 ./scripts/smoke.sh                          # in another terminal
-./scripts/smoke-signin.sh                   # sign-in flow (authorization code + PKCE)
+./scripts/smoke-signin.sh                   # sign-in flow; needs local pleased-core (see Sign-in)
 ./scripts/restart-check.sh issue            # restart the service, then:
 ./scripts/restart-check.sh verify
 ```
@@ -87,15 +87,20 @@ admin's workspace plus a rotating refresh token. Same JWT shape as above, so the
 | Piece | Where | Notes |
 |---|---|---|
 | Partner clients | `identity.partner.clients` in `application.yml` | `postman`: callback `https://oauth.pstmn.io/v1/callback`, PKCE required, consent required |
-| Users | `identity.demo.users` (stub) | `ADMIN` may approve, `AGENT` gets `access_denied`. Test password `identity.demo.user-password` / `IDENTITY_DEMO_USER_PASSWORD`. Login moves to pleased-core next |
-| Pages | `/login`, `/oauth2/authorize` (consent) on :9000 | Login: Pleased-styled Thymeleaf page (`templates/login.html`, assets from fe-pleased in `static/assets/`). Consent: Spring's default page. The browser talks to Identity directly |
+| Users | pleased-core (`identity.pleased-core` in `application.yml`, default `http://localhost:8080`) | Identity calls the existing `POST /api/v1/auth/login` (and `/login/verify` for a one-time code), reads `IS_ADMIN` from `/api/v1/support/users/privileges`, then logs the borrowed session out. Admins may approve, everyone else gets `access_denied`. Every user gets `workspace_id` = `identity.pleased-core.workspace-id` |
+| Pages | `/login`, `/login/code`, `/oauth2/authorize` (consent) on :9000 | Login and code: Pleased-styled Thymeleaf pages (`templates/`, shared `static/assets/sign-in.css`, assets from fe-pleased). The code page appears only when pleased-core asks for one (2FA on). Consent: Spring's default page. The browser talks to Identity directly |
 | Codes, tokens, consents | MySQL (`V2__oauth2_authorization.sql`) | Refresh tokens survive a restart; `IDENTITY_REFRESH_TOKEN_TTL` (default `P30D`), rotated on each use |
 
-Token claims for a signed-in admin: `sub` = user id (never the email), `workspace_id` = the admin's workspace,
+Token claims for a signed-in admin: `sub` = pleased-core user id (never the email), `workspace_id` = the admin's workspace,
 `client_application_id` = partner client id, `scope` = what was approved. Reusing a code revokes the tokens issued from it.
 
+Run local pleased-core first, from pleased-coordinator: `make dev-core-all`, then `./scripts/seed-local-db.sh`
+(test users `local.admin@local.dev` and `local.agent@local.dev`). Each sign-in writes an agent login log entry in
+pleased-core, as a console login does.
+
 ```bash
-./scripts/smoke-signin.sh     # N1-N10: login, consent, PKCE, refresh rotation, agent denied, bad requests (23 checks)
+./scripts/smoke-signin.sh     # N1-N11: login, consent, PKCE, refresh rotation, agent denied, bad requests, code step
+OTP_ADMIN_EMAIL=local.admin@local.dev ./scripts/smoke-signin.sh   # with 2FA switched on in local pleased-core
 ```
 
 ## Adding a credential type
@@ -105,6 +110,6 @@ Add a value to `CredentialType` and a `CredentialHandler` implementation (`recog
 
 ## Not in this PoC
 
-Login against pleased-core (password + OTP; users are stubs), connected-apps screen to revoke consent,
+Internal credential check in pleased-core (the agent login stands in), connected-apps screen to revoke consent,
 persisted signing keys, tenant registry, key expiry, rate
 limiting on validate, credential check against pleased-core users.
